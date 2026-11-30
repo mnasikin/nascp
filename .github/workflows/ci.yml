@@ -1,0 +1,42 @@
+name: Checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified upstream
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4, verified upstream
+        with:
+          node-version: '24'
+      - name: System test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-fido2 python3-qrcode python3-venv openssh-client shellcheck
+      - name: Repository and installer audit
+        run: |
+          /usr/bin/python3 tools/repository_audit.py
+          bash -n install.sh deploy/install-system.sh deploy/installer-ui.sh
+          shellcheck install.sh deploy/install-system.sh deploy/installer-ui.sh
+      - name: Backend and bootstrap tests (unprivileged)
+        run: /usr/bin/python3 -m unittest discover -s tests -v
+      - name: Passkey compatibility with FIDO2 2.x
+        run: |
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/nascp-fido2"
+          "$RUNNER_TEMP/nascp-fido2/bin/python" -m pip install --disable-pip-version-check 'fido2==2.0.0'
+          "$RUNNER_TEMP/nascp-fido2/bin/python" -m unittest discover -s tests -p test_security.py -v
+      - name: Frontend checks
+        run: |
+          for file in static/*.js nascp/*.cjs tools/*.cjs; do node --check "$file"; done
+          node tools/ui_test.cjs
+          node tools/i18n_audit.cjs
+      - name: Build verified release archive
+        run: /usr/bin/python3 tools/build_release.py

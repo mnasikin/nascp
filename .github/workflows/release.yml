@@ -1,0 +1,69 @@
+name: Release
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified upstream
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Check tag matches VERSION
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$RELEASE_TAG" = "v$(cat VERSION)"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4, verified upstream
+        with:
+          node-version: '24'
+      - name: System test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-fido2 python3-qrcode python3-venv openssh-client shellcheck
+      - name: Verify source and tests
+        run: |
+          /usr/bin/python3 tools/repository_audit.py
+          shellcheck install.sh deploy/install-system.sh deploy/installer-ui.sh
+          /usr/bin/python3 -m unittest discover -s tests -v
+          for file in static/*.js nascp/*.cjs tools/*.cjs; do node --check "$file"; done
+          node tools/ui_test.cjs
+          node tools/i18n_audit.cjs
+          /usr/bin/python3 tools/build_release.py
+      - name: Passkey compatibility with FIDO2 2.x
+        run: |
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/nascp-fido2"
+          "$RUNNER_TEMP/nascp-fido2/bin/python" -m pip install --disable-pip-version-check 'fido2==2.0.0'
+          "$RUNNER_TEMP/nascp-fido2/bin/python" -m unittest discover -s tests -p test_security.py -v
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified upstream
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Build deterministic assets
+        run: /usr/bin/python3 tools/build_release.py
+      - name: Create release with verified installer assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          test "$RELEASE_TAG" = "v$(cat VERSION)"
+          gh release create "$RELEASE_TAG" \
+            "dist/nascp-$(cat VERSION).tar.gz" \
+            "dist/nascp-$(cat VERSION).tar.gz.sha256" \
+            --verify-tag --title "NasCP $RELEASE_TAG" --notes-file docs/RELEASE-NOTES.md

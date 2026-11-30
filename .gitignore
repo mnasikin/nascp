@@ -1,0 +1,45 @@
+# Runtime data and local dependencies
+__pycache__/
+*.py[cod]
+.nascp/
+.venv/
+node_modules/
+# Credentials, host configuration and local agent settings
+.env
+.env.*
+*.sqlite3
+*.sqlite3-*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.credentials*
+.aws/
+.codex/
+.agents/
+# Generated archives, logs and machine-specific validation notes
+dist/
+*.log
+*.tar.gz
+*.tar.xz
+*.tgz
+*.zip
+*.sql
+coverage/
+.pytest_cache/
+docs/VM-VALIDATION.md
+docs/DEVELOPMENT-NOTES.md
+# Editor and desktop artifacts
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
