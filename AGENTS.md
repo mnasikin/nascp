@@ -2,7 +2,7 @@
 
 This file applies to the entire repository. Read it before editing code, running
 installation commands or continuing a previous task. It documents owner decisions,
-the implementation and evidence available on **30 November 2026**. Verify current
+the implementation and evidence available on **1 December 2026**. Verify current
 code and environment before relying on historical test/deployment details.
 
 ## 1. Start here
@@ -28,11 +28,12 @@ machine without RTK should use its own applicable execution instructions.
 
 | Source | Use |
 | --- | --- |
-| `VERSION` | Actual release version; currently `1.0.0` |
+| `VERSION` | Actual release version; currently `1.0.1` |
 | `CHANGELOG.md` | Public release history, starting at 1.0.0 |
 | This file | Persistent owner decisions, implementation map and handoff |
 | Current source and regression tests | Actual supported behavior |
 | `README.md` | Public product introduction and quick start |
+| `SCREENSHOTS.md`, `docs/screenshots/` | Screenshot gallery and original page-named images; README preview |
 | `USAGE.md` | Full GUI/CLI use, examples and troubleshooting |
 | `docs/CONFIGURATION.md` | Administration, service paths and recovery |
 | `docs/RELEASING.md` | Packaging, installer downloads and GitHub workflow |
@@ -47,7 +48,7 @@ documentation take precedence. Keep machine-specific material out of public docs
 - NasCP is a lightweight, modular Linux VPS control panel **built with AI**.
   NasCP means **Nas**ikin + **C**ontrol **P**anel. NasAI means Nasikin + AI.
 - Exact tagline: **Built with AI. Featuring AI. Owned by you.**
-- The initial release version is **`1.0.0`**. Routine edits, tests and artifact
+- The current release version is **`1.0.1`**; the initial release was 1.0.0. Routine edits, tests and artifact
   rebuilds must not increment it automatically. Version changes require an explicit
   owner request. Keep `VERSION`, release notes and changelog consistent.
 - `CHANGELOG.md` starts with **1.0.0 — Initial release**. Do not describe initial
@@ -346,8 +347,10 @@ specific environment/fixture requirements; read them before executing.
 
 ### Validation baseline
 
-The latest local suite passed **236 tests** with signed passkey fixtures available
-and no skips. Frontend state tests, the **1,415-string** English-default audit,
+The latest local suite passed **243 tests** with signed passkey fixtures available
+and no skips. On 1 December 2026, 18 installer/bootstrap tests also passed using
+the actual Debian Python 3.11.2 interpreter; all production Python sources parsed
+there. This verifies syntax/fixtures, not a full fresh-OS or live repair install. Frontend state tests, the **1,415-string** English-default audit,
 JS/CJS syntax, installer shell checks and deterministic packaging also passed.
 Read `docs/SECURITY-AUDIT.md` for reviewed controls and limits.
 
@@ -363,9 +366,16 @@ it; use the documented distribution packages for installed services.
 
 ## 7. Installation, packaging and publishing
 
-Supported installer targets: fresh Debian 12 or Ubuntu 24.04 LTS, amd64/arm64,
-systemd, interactive root/sudo terminal. Refuse overwriting an existing NasCP or
-web/database stack. The public installer is **not an in-place upgrade script**.
+Supported installer targets: Debian 12 or Ubuntu 24.04 LTS, amd64/arm64,
+systemd, interactive root/sudo terminal. Fresh systems are recommended. Existing
+stacks offer overwrite/repair, default No, requiring typed `OVERWRITE` even with
+`--overwrite`. Before replacing files, back up configuration privately under
+`/var/backups/nascp-installer/`; preserve auth, website/SQL data, runtimes and
+existing Nginx configuration. Skip already present runtimes and never migrate
+MariaDB data during repair. Configuration backup excludes website/SQL data and
+runtime binaries. This is **not a transactional upgrade or automatic rollback**.
+Check Python syntax with the actual OS interpreter before modifying the system;
+production sources must parse on Python 3.11 (including pre-PEP-701 f-strings).
 
 - Root `install.sh` is a standalone HTTPS GitHub-release bootstrap. It resolves
   latest once, fetches version-specific tar/checksum, validates bounds and archive
@@ -380,7 +390,7 @@ web/database stack. The public installer is **not an in-place upgrade script**.
 - Prompt for **panel login** password clearly, without implying root password
   replacement. Completion prints the actual login URL and username `admin`;
   password text says it is the password entered during setup, never echoes it.
-- `tools/build_release.py` creates deterministic `dist/nascp-1.0.0.tar.gz` and
+- `tools/build_release.py` creates deterministic `dist/nascp-1.0.1.tar.gz` and
   `.sha256` from an explicit allowlist. Do not tar the whole workspace or edit a
   checksum by hand. Update the allowlist for new required source/assets/docs.
 - The SHA file shares the publisher's trust origin. Do not call it an independent
@@ -401,7 +411,9 @@ IP/hostname, not only `127.0.0.1`; ephemeral local unit sockets are fine.
 
 1. Confirm the intended host and SSH authorization from the active task/context.
    Start with read-only service status, package versions and sanitized metadata.
-2. Never rerun the fresh installer to apply a feature to an installed panel.
+2. Prefer targeted deployment for live feature changes. Explicitly confirmed
+   installer overwrite/repair is available for recovery; back up independently
+   and do not treat it as a transactional migration or automatic rollback.
 3. Back up only the files being replaced to a private root-owned directory.
    Preserve authentication DB, helper state, provider config, SSH keys and sites.
 4. Stage reviewed files, preserve root ownership/restrictive modes and restart

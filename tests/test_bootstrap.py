@@ -112,9 +112,17 @@ shutil.copyfile(source,dest)
         self.assert_clean_failure(self.run_bootstrap('--version='+VERSION,'--download-only='+str(self.output)))
     def test_help_and_invalid_options_do_not_download_or_install(self):
         result=self.run_bootstrap('--help',piped=True);self.assertEqual(result.returncode,0)
+        self.assertIn('--overwrite',result.stdout)
         for argument in ('--repo=../../bad','--version=1;id','--unknown','--download-only='):
             self.assertNotEqual(self.run_bootstrap(argument).returncode,0)
         self.assertFalse(self.calls.exists());self.assertFalse(self.marker.exists())
+    def test_overwrite_option_is_forwarded_and_download_only_stays_non_destructive(self):
+        source=(ROOT/'install.sh').read_text()
+        self.assertIn('--overwrite|--minimal|',source)
+        result=self.run_bootstrap('--overwrite','--download-only='+str(self.output))
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertFalse(self.marker.exists())
+
     def test_bootstrap_cannot_auto_select_unverified_adjacent_source(self):
         # Guard the root-execution boundary even when tests run unprivileged.
         source=(ROOT/'install.sh').read_text()

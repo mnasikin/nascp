@@ -2,7 +2,7 @@
 
 **Built with AI. Featuring AI. Owned by you.**
 
-This guide covers the current **1.0.0 release**, using both the web interface and the available terminal tools. UI names below use **English**, the default panel language. Indonesian can be selected in Settings.
+This guide covers the current **1.0.1 release**, using both the web interface and the available terminal tools. UI names below use **English**, the default panel language. Indonesian can be selected in Settings.
 
 For installation prerequisites, see [README.md](README.md). For the trust model and audit limitations, see [SECURITY.md](SECURITY.md) and [docs/SECURITY-AUDIT.md](docs/SECURITY-AUDIT.md).
 
@@ -68,7 +68,7 @@ A website home normally contains:
 
 ### 2.1 Install on a fresh VPS
 
-Supported installer targets are fresh Debian 12 or Ubuntu 24.04 LTS, amd64/arm64, with systemd. Use an interactive SSH terminal. The installer refuses to overwrite an existing NasCP/Nginx/PHP/MariaDB stack.
+Supported installer targets are fresh Debian 12 or Ubuntu 24.04 LTS, amd64/arm64, with systemd. Use an interactive SSH terminal. If an existing NasCP/Nginx/PHP/MariaDB stack is detected, overwrite/repair defaults to No. Accept and type `OVERWRITE` to continue, or use `--overwrite` to select repair (typed confirmation is still required). A private configuration backup is created in `/var/backups/nascp-installer/`. NasCP source and service units are replaced; credentials, 2FA/passkeys, websites, SQL data, installed runtimes and existing Nginx configuration are retained. Stop panel tasks and independently back up website files and databases first. Configuration backup excludes website files, SQL data and runtime binaries. There is no automatic rollback.
 
 After the repository and a stable GitHub release are published:
 
@@ -84,7 +84,7 @@ A minimal installation skips initial PHP, Node.js and MariaDB:
 curl -fsSL https://raw.githubusercontent.com/mnasikin/nascp/main/install.sh | sudo bash -s -- --minimal
 ```
 
-Useful options include `--without-php`, `--without-node`, `--without-mariadb`, `--php-version=8.3`, `--node-version=24`, `--mariadb-version=11.8`, `--with-letsencrypt`, `--version=1.0.0` and `--help`. See the README for the complete bootstrap options and verified download-only mode.
+Useful options include `--overwrite`, `--without-php`, `--without-node`, `--without-mariadb`, `--php-version=8.3`, `--node-version=24`, `--mariadb-version=11.8`, `--with-letsencrypt`, `--version=1.0.1` and `--help`. See the README for the complete bootstrap options and verified download-only mode.
 
 During installation:
 
@@ -114,6 +114,53 @@ https://203.0.113.10:3907
 Initial IP HTTPS uses a local certificate. Verify the public certificate `/etc/nascp/panel.crt` through your trusted SSH connection before trusting it in the browser. Never share the private key. A panel subdomain with trusted HTTPS can be assigned later.
 
 Open TCP **3907** from your administration network. Website HTTP/HTTPS normally needs TCP **80/443**. Your VPS provider and OS firewalls are separate; the installer does not configure them for you.
+
+### 2.3 Run a local demo without installing the panel
+
+The local demo is for exploring the interface and simulated management workflows. It does not install a production control panel or serve the websites you create through a real web stack.
+
+1. Use a regular, non-root Linux account with Git and Python 3.11 or later. Check with `id -u` (must not print `0`) and `python3 --version`. Nginx, PHP, Node.js and MariaDB are not required to start this preview.
+2. Clone the repository, or open an existing checkout:
+
+   ```bash
+   git clone https://github.com/mnasikin/nascp.git
+   cd nascp
+   ```
+
+3. Start the demo from the checkout root, without `sudo`:
+
+   ```bash
+   NASCP_DEMO=1 python3 -m nascp.server
+   ```
+
+4. On the first run, choose and confirm a 12–1024-character demo password in the terminal. Password input is hidden. The demo does not read your Linux admin password or create a Linux `admin` user.
+5. Keep the process running and open **http://127.0.0.1:3907** in a browser on the same machine. Sign in as **`admin`** with the demo password. Use HTTP for the default local demo; its loopback listener does not require a TLS certificate.
+6. The initial demo has no websites or runtimes. In **Runtime & Services**, simulate installation of a runtime before creating a website that requires it. Explore website details, File Manager and other controls through the GUI.
+7. Press **Ctrl+C** to stop. Restart with the same command and working directory to keep your saved credentials and demo state.
+
+If port 3907 is already in use, select another local port:
+
+```bash
+NASCP_DEMO=1 python3 -m nascp.server --port 3908
+```
+
+Then open **http://127.0.0.1:3908**. Do not stop an installed production service merely to free the default demo port.
+
+To reset the demo password, stop the process, run the following from the same checkout, then start it again:
+
+```bash
+NASCP_DEMO=1 python3 -m nascp.server --set-password
+```
+
+This changes the demo credential only when using the same demo data directory. Installed VPS recovery commands are separate. If you set `NASCP_DATA`, reuse that same value for startup and password reset. Otherwise, data lives in `.nascp/` inside the checkout, including authentication, notifications and website files. Keep this directory private and out of Git. File Manager operations really modify those files; simulated provisioning is not a general-purpose sandbox. Optional configured AI providers still receive requests and may charge for usage. Passkey testing requires the documented trusted HTTPS panel-domain setup rather than the default HTTP preview.
+
+**Running the demo over SSH:** start it as a non-root account on the remote Linux machine using the instructions above. Leave its listener on `127.0.0.1`. In a second terminal on your own computer, replace the SSH account and hostname below and open a tunnel:
+
+```bash
+ssh -N -L 3908:127.0.0.1:3907 USER@SERVER
+```
+
+Keep both terminals open and visit **http://127.0.0.1:3908** on your computer. Stop the tunnel with Ctrl+C when finished. If the remote demo uses a different port, change the final `3907` accordingly. No public demo port or firewall rule is needed.
 
 ## 3. Navigation, jobs and notifications
 
@@ -780,6 +827,38 @@ top -b -n 1
 sudo ss -ltnp
 ```
 
+### Checking the NasCP agent
+
+The agent is socket-activated. Check the listening socket and worker separately:
+
+```bash
+sudo systemctl status nascp-agent.socket nascp-agent.service --no-pager
+sudo systemctl is-active nascp-agent.socket
+sudo systemctl is-enabled nascp-agent.socket
+```
+
+- `nascp-agent.socket`: expect **active (listening)** and **enabled** for automatic startup after reboot.
+- `nascp-agent.service`: expect **active (running)** after a panel request activates it. **Inactive (dead)** before the first request can be normal if the socket is listening; **failed** requires investigation.
+- The agent uses `/run/nascp-agent.sock`, a private Unix socket, rather than TCP port 3907. Port 3907 belongs to the web panel.
+
+To start the worker explicitly and inspect its logs:
+
+```bash
+sudo systemctl start nascp-agent.service
+sudo systemctl status nascp-agent.service --no-pager
+sudo journalctl -u nascp-agent.service -u nascp-agent.socket -n 100 --no-pager
+# Follow new agent messages; Ctrl+C stops viewing the logs.
+sudo journalctl -u nascp-agent.service -f
+```
+
+If the socket is disabled or stopped, enable and start it:
+
+```bash
+sudo systemctl enable --now nascp-agent.socket
+```
+
+Do not restart the agent while installation, build or backup jobs are running. If it fails, inspect the journal before restarting it or changing permissions.
+
 Do not start the public production panel by running a second `server.py` process as root. The installed systemd service supplies its unprivileged user, production state directory and hardening.
 
 ## 18. Advanced CLI management through the root helper
@@ -1256,7 +1335,7 @@ Logs can contain application data. Redact credentials/private paths before shari
 ## 20. Limits and unsupported workflows
 
 - NasCP does not manage DNS zones, email mailboxes or a public FTP hosting service. FTP/FTPS here is an optional **remote backup destination**.
-- The installer is for fresh servers. It is not an automatic in-place upgrade, uninstall or full-server restore command. Do not rerun it on an existing deployment as an update procedure.
+- Fresh servers are recommended. Explicitly confirmed overwrite/repair can recover interrupted installs or replace panel files while retaining state and installed runtimes. It is not a transactional upgrade, database migration, uninstall or full-server restore command. Back up existing deployments before repair.
 - Panel password changes are CLI-only. Factor enrollment and browser passkey ceremonies use the GUI; there are no general CLI enrollment/password-change web forms.
 - MCP token creation and NasAI provider settings are managed through the authenticated GUI; the CLI tools described here do not invent separate `nascp token`/`nascp ai` commands.
 - Website filesystem separation is not container/chroot/kernel/network isolation. There are no per-site CPU/RAM/disk guarantees.

@@ -15,7 +15,7 @@ NasCP is an early release of an administrative control panel. A panel administra
 
 The bootstrap trusts the selected GitHub repository and release publisher. It requires HTTPS, resolves latest once to a tag, verifies the tag-specific archive against its SHA-256 manifest and rejects malformed archives before executing installation code. Archive links, traversal, duplicates, version mismatch and size/count limits are checked. The manifest comes from the same release; it does not protect against a compromised publisher account. Review/pin a tag and verify its release information when appropriate.
 
-Fresh installation modifies system packages, users, SSH policy and services. It deliberately rejects an existing NasCP/web stack rather than trying to merge arbitrary configurations. It is not an upgrade script. Installation needs interactive root/sudo access and never accepts a plaintext password through an argument, repository file or unattended environment variable.
+Fresh installation modifies system packages, users, SSH policy and services. Existing-stack overwrite/repair defaults to No and requires explicit typed confirmation. Repair creates a private configuration backup, replaces NasCP source/service units, preserves credentials and website/SQL data, and skips existing runtimes. Existing Nginx configuration is retained. Configuration backup does not include websites or SQL data. This is not an automatic database migration or transactional upgrade/rollback mechanism. Installation needs interactive root/sudo access and never accepts a plaintext password through an argument, repository file or unattended environment variable.
 
 ## Reporting
 

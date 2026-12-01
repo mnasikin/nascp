@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.1 — 2026-12-01
+
+### Fixed
+
+- Correct the startup message syntax for Python 3.11, allowing installation on Debian 12 to complete.
+
+### Added
+
+- Interactive overwrite/repair for existing or interrupted installations, with a default-No prompt and typed confirmation, including when `--overwrite` is supplied.
+- Private configuration backups before repair, preservation of credentials and existing website/database data, and reuse of installed runtimes and Nginx configuration.
+- Installer Python syntax checks before system changes, panel HTTPS checks before completion, and resumption of previously active agent/panel services and timers after repair.
+- A 12-image screenshot gallery, with page-based filenames and an Overview preview in the README.
+- Detailed local demo instructions covering setup, login, alternate ports, password reset and SSH tunnels.
+- Agent socket/service status checks, boot enablement guidance and journal commands in the administration documentation.
+- Regression coverage for repair confirmation, preserved credentials/configuration, private backup contents and service resumption after failure.
+
 ## 1.0.0
 
 Initial release.

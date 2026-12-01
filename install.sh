@@ -113,6 +113,7 @@ main() {
 NasCP installer — clean Debian 12 / Ubuntu 24.04 LTS, amd64/arm64, systemd
 Usage: curl -fsSL https://raw.githubusercontent.com/mnasikin/nascp/main/install.sh | sudo bash -s -- [options]
   --minimal                 Panel + Nginx; add runtimes later
+  --overwrite               Offer repair/overwrite of existing files (confirmation required)
   --without-php             Skip initial PHP
   --without-node            Skip initial Node.js
   --without-mariadb         Skip initial MariaDB
@@ -127,13 +128,13 @@ Usage: curl -fsSL https://raw.githubusercontent.com/mnasikin/nascp/main/install.
 
 Installation needs root and an interactive SSH terminal. Password prompts read
 from /dev/tty, including when this script is piped from curl. No default password.
-Existing NasCP installations are never overwritten; this is a fresh installer.
+Existing installations offer an explicitly confirmed overwrite with configuration backup.
 HELP
         return 0 ;;
       --repo=*) repo=${argument#*=} ;;
       --version=*) version=${argument#*=};version=${version#v} ;;
       --download-only=*) download_only=${argument#*=};[[ -n "$download_only" ]] || { echo 'A download directory is required.' >&2; return 1; } ;;
-      --minimal|--without-php|--without-node|--without-mariadb|--with-letsencrypt|--php-version=*|--node-version=*|--mariadb-version=*) options+=("$argument") ;;
+      --overwrite|--minimal|--without-php|--without-node|--without-mariadb|--with-letsencrypt|--php-version=*|--node-version=*|--mariadb-version=*) options+=("$argument") ;;
       *) echo "Unknown option: $argument" >&2; return 1 ;;
     esac
   done
@@ -157,9 +158,7 @@ HELP
     fi
     case "$(dpkg --print-architecture)" in amd64|arm64) ;; *) echo 'Supported architectures: amd64/arm64.' >&2; return 1;; esac
     if [[ ! -d /run/systemd/system ]]; then echo 'A booted systemd VPS is required.' >&2; return 1; fi
-    if [[ -e /opt/nascp/nascp/server.py || -e /var/lib/nascp/auth.sqlite3 || -d /var/lib/mysql/mysql || -d /etc/php || -d /etc/nginx ]]; then
-      echo 'Use a fresh VPS without NasCP, Nginx, PHP or MariaDB. Existing installations are not overwritten.' >&2; return 1
-    fi
+    # Existing-stack detection and overwrite confirmation run in the verified system installer.
     if ! command -v curl >/dev/null || ! command -v python3 >/dev/null || [[ ! -s /etc/ssl/certs/ca-certificates.crt ]]; then
       export DEBIAN_FRONTEND=noninteractive
       nascp_ui_step 'preparing download tools…'

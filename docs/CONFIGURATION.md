@@ -82,16 +82,28 @@ Management tokens have mode, scope, expiry and destructive permissions. File acc
 | `/nascp-backup/` | Fixed private website backup storage |
 | `nascp.service` | Unprivileged panel, enabled at boot |
 | `nascp-agent.socket` | Restricted privileged helper socket, enabled at boot |
+| `nascp-agent.service` | Root helper worker, activated by the socket |
 | `nascp-trash-cleanup.timer` | Hourly Trash expiration |
 | `nascp-backup.timer` | Optional scheduled website backups |
 
 ```bash
-sudo systemctl status nascp nascp-agent.socket nginx
-sudo journalctl -u nascp -u nascp-agent -n 100
+sudo systemctl status nascp nascp-agent.socket nascp-agent.service nginx --no-pager
+sudo journalctl -u nascp.service -u nascp-agent.service -u nascp-agent.socket -n 100 --no-pager
 sudo systemctl restart nascp
 ```
 
-The public bootstrap is a fresh installer, not an automatic upgrade or uninstall command. Do not run it to update an existing deployment. Back up website files, consistent SQL dumps, panel/helper metadata, certificates and service configuration before manually upgrading. There is currently no one-command full-server restore or rollback.
+The agent socket should show **active (listening)**. Its service shows **active (running)** once activated; **inactive (dead)** before the first request can be normal while the socket is listening. A **failed** unit needs investigation. The agent listens on `/run/nascp-agent.sock`; HTTPS port 3907 belongs to the panel.
+
+```bash
+sudo systemctl is-enabled nascp-agent.socket
+sudo systemctl enable --now nascp-agent.socket  # if stopped or disabled
+sudo systemctl start nascp-agent.service       # explicitly activate the worker
+sudo journalctl -u nascp-agent.service -f      # follow logs; Ctrl+C to stop viewing
+```
+
+Avoid restarting the agent during active installation/build/backup jobs. See the [usage guide](../USAGE.md#checking-the-nascp-agent) for the full status-check procedure.
+
+The public bootstrap recommends a fresh VPS. Existing installations offer overwrite/repair, defaulting to No and requiring typed `OVERWRITE` confirmation; `--overwrite` still requires that confirmation. Repair backs up configuration to a private directory under `/var/backups/nascp-installer/`, replaces panel source/service files and preserves credentials, SQL/website data, runtimes and existing Nginx configuration. The configuration backup excludes website files, SQL data and runtime binaries. Repair is not an automatic migration, transactional upgrade/rollback or uninstall command. Back up website files, consistent SQL dumps, panel/helper metadata, certificates and service configuration before manually upgrading. There is currently no one-command full-server restore or rollback.
 
 ## Disk usage and logs
 

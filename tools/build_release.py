@@ -19,8 +19,9 @@ from repository_audit import scan
 
 def main():
     OUTPUT.mkdir(exist_ok=True)
-    files = [ROOT / 'install.sh', ROOT / 'README.md', ROOT / 'USAGE.md', ROOT / 'SECURITY.md', ROOT / 'AGENTS.md', ROOT / 'CHANGELOG.md', ROOT / 'VERSION']
+    files = [ROOT / 'install.sh', ROOT / 'README.md', ROOT / 'SCREENSHOTS.md', ROOT / 'USAGE.md', ROOT / 'SECURITY.md', ROOT / 'AGENTS.md', ROOT / 'CHANGELOG.md', ROOT / 'VERSION']
     files.extend(ROOT/'docs'/name for name in ('CONFIGURATION.md','RELEASING.md','RELEASE-NOTES.md','SECURITY-AUDIT.md'))
+    files.extend(sorted((ROOT/'docs'/'screenshots').glob('*.png')))
     if (ROOT/'LICENSE').is_file():files.append(ROOT/'LICENSE')
     for directory, pattern in [('nascp', '*.py'), ('nascp', '*.cjs'), ('static', '*.html'), ('static', '*.css'), ('static', '*.js'), ('static', '*.svg'), ('deploy', '*.sh'), ('deploy', 'nginx-logrotate.conf'), ('deploy', '*.service'), ('deploy', '*.socket'), ('deploy', '*.timer'), ('deploy', '*.php'), ('tests', '*.py'), ('tools', '*.py'), ('tools', '*.cjs'), ('bin', 'nascp_admin_setup'), ('bin', 'nascp_pwd_reset'), ('bin', 'nascp_security_reset'), ('bin', 'nascp_security_setup'), ('bin', 'nascp_dev_apply'), ('bin', 'nascp_mcp_stdio')]:
         files.extend(file for file in sorted((ROOT / directory).glob(pattern)) if file.is_file() or file.is_symlink())

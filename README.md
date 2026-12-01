@@ -24,6 +24,12 @@ Manage websites with separate Linux users and isolated website file access. CPU,
 For complete GUI and CLI instructions, see the **[Usage guide](USAGE.md)**.
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
+## Screenshots
+
+Explore the panel before installing: **[View the screenshot gallery](SCREENSHOTS.md)**.
+
+[![NasCP overview with server metrics, websites and runtime status](docs/screenshots/overview.png)](SCREENSHOTS.md)
+
 ## Install
 
 Use a **fresh Debian 12 or Ubuntu 24.04 LTS VPS**, **amd64/arm64**, running systemd. Open an interactive SSH terminal and run:
@@ -38,7 +44,7 @@ The bootstrap downloads the latest **published stable GitHub Release**, verifies
 
 Interactive installation opens a dedicated terminal screen with a NasCP welcome. At completion or failure, press Enter to return to your previous terminal; Ctrl+C restores it immediately. Terminals without screen support use plain text.
 
-The installer refuses to overwrite an existing NasCP, Nginx, PHP or MariaDB installation. It creates a regular Linux `admin` account with password-protected sudo and asks you to choose its password. Password input reads from the terminal, including when installation starts through a pipe. No unattended password or public registration endpoint is provided.
+A fresh VPS is recommended. If NasCP, Nginx, PHP or MariaDB already exists, the installer offers an overwrite/repair option (default: No). Continuing requires typing `OVERWRITE`. It backs up configuration privately under `/var/backups/nascp-installer/`, replaces NasCP source/service files, and preserves website files, SQL data, panel credentials, installed runtimes and existing Nginx configuration. This backup excludes website files, SQL data and runtime binaries; make independent backups first. Repair is useful after an interrupted installation, not a general migration or automatic rollback mechanism. It creates a regular Linux `admin` account with password-protected sudo and asks you to choose its password. Password input reads from the terminal, including when installation starts through a pipe. No unattended password or public registration endpoint is provided.
 
 Choose the initial PHP, Node.js and MariaDB versions at the prompts. Install only the panel and Nginx, then add runtimes later:
 
@@ -49,6 +55,7 @@ curl -fsSL https://raw.githubusercontent.com/mnasikin/nascp/main/install.sh | su
 Other options:
 
 ```text
+--overwrite                Select repair mode; still requires confirmation
 --without-php              Skip initial PHP
 --without-node             Skip initial Node.js
 --without-mariadb          Skip initial MariaDB
@@ -56,7 +63,7 @@ Other options:
 --node-version=26          Select initial Node.js version
 --mariadb-version=13.1     Select initial MariaDB version
 --with-letsencrypt         Install Certbot and renewal timer immediately
---version=1.0.0           Select a specific published release
+--version=1.0.1           Select a specific published release
 --repo=OWNER/REPO          Download releases from your fork
 --download-only=DIRECTORY  Verify and extract source without installing
 --help                    Display all options without installing
@@ -107,7 +114,7 @@ File isolation uses Linux permissions and separate UIDs; it is not a chroot, con
 ## Administration and recovery
 
 ```bash
-sudo systemctl status nascp nascp-agent.socket
+sudo systemctl status nascp nascp-agent.socket nascp-agent.service
 sudo journalctl -u nascp -n 100
 sudo nascp_pwd_reset                  # reset panel password, revoke sessions
 sudo nascp_security_reset            # reset optional panel factors
@@ -115,14 +122,43 @@ sudo nascp_security_reset --2fa       # reset only authenticator 2FA
 sudo nascp_security_reset --passkeys  # reset only passkeys
 ```
 
+The agent socket should be **active (listening)**; its service becomes **active (running)** when activated. See [Checking the NasCP agent](USAGE.md#checking-the-nascp-agent) for status checks and logs.
+
 Recovery prompts are interactive and remain in documentation, not on the login screen. Resetting the password preserves 2FA/passkeys. See [configuration and recovery](docs/CONFIGURATION.md) for details and [security](SECURITY.md) for the trust model.
 
 ## Development and checks
 
 Use an unprivileged Linux account with Python 3.11+, Node.js 22+ and npm, OpenSSL and `ssh-keygen`. Signed WebAuthn tests additionally use the distribution `python3-fido2` package; QR rendering uses `python3-qrcode`.
 
+### Run a local demo
+
+Use Linux with Python 3.11+ and Git, logged in as a regular user. Do not use `sudo` or run the VPS installer for this preview. Node.js, Nginx, PHP and MariaDB are not required just to start the demo.
+
 ```bash
+git clone https://github.com/mnasikin/nascp.git
+cd nascp
 NASCP_DEMO=1 python3 -m nascp.server
+```
+
+If you already have a checkout, open its directory and run only the last command. Keep the terminal open. On the first run, enter and confirm a demo password of 12–1024 characters; input is hidden. This is a separate demo credential, not your Linux/VPS password.
+
+Open **http://127.0.0.1:3907** on the same computer and sign in with username **`admin`** and the password you just chose. Start with Overview, then simulate a runtime installation in Runtime & Services before adding a PHP or Node.js website. The demo starts empty; it does not preload the sample websites in the screenshots.
+
+Press **Ctrl+C** in the terminal to stop it. Run the same command again to resume with the saved state. If port 3907 is occupied, use `NASCP_DEMO=1 python3 -m nascp.server --port 3908` and open `http://127.0.0.1:3908` instead.
+
+To reset only the demo password, stop the demo and run this from the same checkout, then restart it:
+
+```bash
+NASCP_DEMO=1 python3 -m nascp.server --set-password
+```
+
+Demo management APIs still require login. Credentials and state stay in the checkout’s private `.nascp/` directory. Service/user/runtime provisioning is simulated; website files edited or deleted in File Manager are real files inside the demo state. Simulated websites are not served by a real Nginx/PHP/Node stack. Do not commit `.nascp/`. Optional AI calls use the provider you configure and can incur provider charges.
+
+For an SSH tunnel when running the demo on another machine, see the [full demo instructions](USAGE.md#23-run-a-local-demo-without-installing-the-panel).
+
+### Run development checks
+
+```bash
 python3 -m unittest discover -s tests -v
 node tools/ui_test.cjs
 node tools/i18n_audit.cjs
@@ -132,6 +168,6 @@ shellcheck install.sh deploy/install-system.sh deploy/installer-ui.sh
 python3 tools/build_release.py
 ```
 
-Demo management APIs still require login. Demo state stays in `.nascp/`; it does not install services or create Linux users. Run tests as a regular user, never root. Builds use `VERSION` and generate `dist/nascp-VERSION.tar.gz` plus its checksum from an allowlist. Secrets, runtime state, `.git` and internal VM notes are excluded.
+Run tests as a regular user, never root. Builds use `VERSION` and generate `dist/nascp-VERSION.tar.gz` plus its checksum from an allowlist. Secrets, runtime state, `.git` and internal VM notes are excluded.
 
 GitHub Actions runs checks on pushes/PRs. A matching `vX.Y.Z` tag runs checks and publishes the downloadable release assets. See [release instructions](docs/RELEASING.md) and the [audit report](docs/SECURITY-AUDIT.md), including remaining validation limits. No license has been selected for this repository yet; choose and add one before describing distribution terms.

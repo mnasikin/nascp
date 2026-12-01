@@ -1,38 +1,28 @@
-# NasCP 1.0.0
+# NasCP 1.0.1
 
-Initial release.
+This patch release fixes the Python 3.11 startup syntax error that prevented installation from completing on Debian 12, and adds an explicitly confirmed installer repair path.
 
-**Your server. Your websites. Your AI.**
+## Installer
 
-NasCP brings native website management and optional AI assistance to a lightweight
-Linux VPS control panel—without requiring containers or a frontend build stack.
+- Existing installations now offer overwrite/repair, defaulting to No. Continuing requires typing `OVERWRITE`; the `--overwrite` flag does not bypass confirmation.
+- Repair creates a private configuration backup and retains panel credentials, 2FA/passkeys, website files, SQL data, existing runtimes and Nginx configuration.
+- Python source is checked with the OS interpreter before installation changes, and panel HTTPS is checked before reporting completion.
+- Previously active NasCP services/timers are resumed after repair, including on failure. Ubuntu PHP repository key replacement also supports reruns.
 
-- **A home for every website:** manage static sites, PHP, Node.js and one-click
-  WordPress installations, with a separate Linux user for each website's files.
-- **From dependencies to deployment:** install Node.js packages, run builds and
-  start, stop or restart PM2-backed applications. Manage PHP versions, extensions
-  and per-website configuration from the panel.
-- **Files and databases within reach:** upload, edit, copy, move and archive files
-  through the website File Manager, with right-click actions and 30-day Trash.
-  Create linked databases and open phpMyAdmin with one-use sign-on in a new tab.
-- **HTTPS on your terms:** use Let's Encrypt, self-signed or custom certificates,
-  with an independent Force HTTPS switch for each website.
-- **Backups beyond the VPS:** schedule website file/database backups, configure
-  retention and exclusions, and connect Google Drive, S3, FTP/FTPS or WebDAV through
-  rclone. Local backups stay in `/nascp-backup/`.
-- **Bring your own AI:** NasAI supports OpenAI-compatible, Anthropic and Gemini
-  providers using your own credentials. Manage websites through chat and review
-  proposed changes before applying them. AI integration is entirely optional.
-- **Connect your tools:** use scoped MCP Management access or propose panel
-  development changes for owner review and CLI application.
-- **Built for everyday administration:** admin authentication, optional 2FA and
-  passkeys, CLI recovery, website SSH keys and live job notifications.
-- **Start small:** conservative service defaults target a 1 core / 1 GB RAM /
-  20 GB VPS. Website resources remain shared; actual capacity depends on workload.
-- **Choose your language:** English by default, with Indonesian available in
-  Settings. Access the panel through HTTPS port `3907` or your panel subdomain.
+Configuration backups exclude website files, database contents and runtime binaries. Make independent backups first. Repair is not a transactional upgrade, database migration or automatic rollback mechanism.
 
-**Built with AI. Featuring AI. Owned by you.**
+## Documentation and preview
 
-See [USAGE.md](https://github.com/mnasikin/nascp/blob/v1.0.0/USAGE.md) for the full GUI and CLI guide, and the
-[security review](https://github.com/mnasikin/nascp/blob/v1.0.0/docs/SECURITY-AUDIT.md) for validation scope and known limitations.
+- A gallery of 12 screenshots, named after their corresponding pages, and a README overview preview.
+- Step-by-step local demo setup, login, password reset, alternate-port and SSH-tunnel instructions.
+- NasCP agent socket/service status checks and troubleshooting commands.
+
+## Validation
+
+- 243 local regression tests passed, including signed passkey fixtures.
+- 18 installer/bootstrap tests passed with Debian Python 3.11.2; all production Python sources parsed with that interpreter.
+- Frontend, English-default translation, installer shell, publication and deterministic packaging checks passed.
+
+These results do not establish a full fresh-install or repair matrix across supported OS versions and architectures. Existing security review limitations still apply.
+
+[Usage guide](https://github.com/mnasikin/nascp/blob/v1.0.1/USAGE.md) · [Screenshots](https://github.com/mnasikin/nascp/blob/v1.0.1/SCREENSHOTS.md) · [Security review](https://github.com/mnasikin/nascp/blob/v1.0.1/docs/SECURITY-AUDIT.md)

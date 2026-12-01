@@ -939,7 +939,9 @@ def main():
         server.context()
     load_jobs()
     server.cached = agent({'op': 'snapshot'})
-    print(f'NasCP: {"https" if args.https else "http"}://{args.listen}:{server.server_port} ({'DEMO — simulated provisioning' if DEMO else "VPS"})', flush=True)
+    protocol = "https" if args.https else "http"
+    mode = "DEMO — simulated provisioning" if DEMO else "VPS"
+    print(f"NasCP: {protocol}://{args.listen}:{server.server_port} ({mode})", flush=True)
     server.serve_forever()
 
 if __name__ == '__main__':

@@ -56,7 +56,7 @@ From a different machine, before installing:
 curl -fsSL https://raw.githubusercontent.com/mnasikin/nascp/main/install.sh \
   -o nascp-install.sh
 bash nascp-install.sh --help
-bash nascp-install.sh --version=1.0.0 --download-only=./verified-release
+bash nascp-install.sh --version=1.0.1 --download-only=./verified-release
 ```
 
 The download-only command does not install packages or services and does not need root. Inspect the verified source path printed by the bootstrap. Test the normal installer through an interactive SSH terminal on disposable **fresh** Debian 12 and Ubuntu 24.04 LTS VMs; verify login, chosen runtimes, website traffic, reboot startup and CLI recovery. Validate both supported architectures before claiming parity.

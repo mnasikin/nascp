@@ -9,6 +9,7 @@ for argument in "$@"; do
 NasCP — clean Ubuntu 24.04 LTS / Debian 12 installer, amd64/arm64
 Usage: sudo bash install.sh [options]
   --minimal             Install only the panel and Nginx
+  --overwrite           Offer repair/overwrite (interactive confirmation still required)
   --without-php         Skip initial PHP installation
   --without-node        Skip initial Node.js installation
   --without-mariadb     Skip initial MariaDB installation
@@ -43,7 +44,23 @@ project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=deploy/installer-ui.sh
 source "$project_dir/deploy/installer-ui.sh"
 exec 3<>/dev/tty
-trap 'status=$?; nascp_ui_finish "$status"' EXIT
+key_file=''
+stopped_units=()
+installer_finish() {
+  local status=$? unit
+  trap - EXIT
+  [[ -z "$key_file" ]] || rm -f "$key_file"
+  # Resume only services/timers that were active before repair, also on failure.
+  for unit in "${stopped_units[@]}"; do
+    if ! systemctl start "$unit"; then
+      printf 'Could not resume %s; inspect systemctl status.\n' "$unit" >&2
+      if [[ "$status" == 0 ]]; then status=1; fi
+    fi
+  done
+  nascp_ui_finish "$status"
+  exit "$status"
+}
+trap installer_finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 nascp_ui_start
@@ -57,13 +74,14 @@ case "$(dpkg --print-architecture)" in
   amd64|arm64) ;;
   *) echo 'The VPS architecture must be amd64 or arm64.' >&2; exit 1 ;;
 esac
-php=1 node=1 mariadb=1 letsencrypt=0
+php=1 node=1 mariadb=1 letsencrypt=0 overwrite=0
 php_version='' node_version='' mariadb_version=''
 for argument in "$@"; do
   case "$argument" in
     --without-php) php=0 ;;
     --without-node) node=0 ;;
     --without-mariadb) mariadb=0 ;;
+    --overwrite) overwrite=1 ;;
     --minimal) php=0; node=0; mariadb=0 ;;
     --with-letsencrypt) letsencrypt=1 ;;
     --php-version=*) php_version=${argument#*=} ;;
@@ -72,9 +90,47 @@ for argument in "$@"; do
     *) echo "Unknown option: $argument" >&2; exit 1 ;;
   esac
 done
-if [[ -f /var/lib/nascp/auth.sqlite3 || -e /opt/nascp/nascp/server.py || -d /var/lib/mysql/mysql || -d /etc/php || -d /etc/nginx ]]; then
-  echo 'A fresh VPS without NasCP/Nginx/PHP/MariaDB is required. Existing installations are not overwritten.' >&2
-  exit 1
+# Check with the actual OS interpreter before replacing installed sources.
+python3 - "$project_dir" <<'PYTHON'
+import ast, pathlib, sys
+if sys.version_info < (3, 11):
+    raise SystemExit('NasCP requires Python 3.11 or later.')
+root = pathlib.Path(sys.argv[1])
+for path in [*root.joinpath('nascp').glob('*.py'), *root.joinpath('bin').glob('nascp_*')]:
+    if path.suffix != '.py' and not path.read_bytes().startswith(b'#!/usr/bin/env python3'):
+        continue
+    ast.parse(path.read_text(), filename=str(path))
+print('Python compatibility check passed.')
+PYTHON
+existing_stack() {
+  [[ -e /var/lib/nascp/auth.sqlite3 || -e /var/lib/nascp/auth.json || -e /var/lib/nascp-agent/state.json || -e /opt/nascp || -d /var/lib/mysql/mysql || -d /etc/php || -d /etc/nginx ]]
+}
+confirm_overwrite() {
+  local answer
+  echo 'Existing NasCP, Nginx, PHP or MariaDB files were detected.'
+  echo 'Overwrite replaces NasCP source and service units. Running panel tasks must finish first.'
+  echo 'Website files, SQL data, saved credentials, runtime files and existing Nginx configuration are kept.'
+  echo 'A private configuration backup is created; it is NOT a website or database backup.'
+  echo 'Make an independent website/database backup before continuing.'
+  if [[ "$overwrite" != 1 ]]; then
+    read -r -p 'Continue with overwrite/repair? [y/N]: ' answer
+    [[ "$answer" == y || "$answer" == Y || "$answer" == yes ]] || return 1
+  fi
+  read -r -p 'Type OVERWRITE to confirm: ' answer
+  [[ "$answer" == OVERWRITE ]]
+}
+repair=0
+if existing_stack; then
+  if ! confirm_overwrite; then
+    echo 'Cancelled. Existing installation was not changed.' >&2
+    exit 1
+  fi
+  repair=1
+  # Keep the installed runtime choices; never migrate existing SQL data here.
+  if compgen -G '/etc/php/[0-9]*' >/dev/null; then php=0; fi
+  if compgen -G '/opt/nascp/runtimes/node-*' >/dev/null; then node=0; fi
+  if [[ -d /var/lib/mysql/mysql ]]; then mariadb=0; fi
+  echo 'Existing PHP/Node.js runtimes and MariaDB data will be retained; manage versions in the panel.'
 fi
 nascp_ui_step 'selecting initial runtime versions…'
 choose_version() {
@@ -98,6 +154,26 @@ if [[ "$mariadb" == 1 ]]; then
   echo 'MariaDB uses one shared server. Choose carefully: changing major versions with existing data requires backup and manual migration; automatic downgrade is unavailable.'
   choose_version MariaDB mariadb_version 13.1 '13.1 12.3 11.8 11.4 10.11 10.6'
 fi
+if [[ "$repair" == 1 ]]; then
+  # Stop only NasCP processes before backing up private state.
+  for unit in nascp-backup.timer nascp-trash-cleanup.timer nascp-pma-cleanup.timer nascp.service nascp-agent.socket nascp-agent.service; do
+    if systemctl is-active --quiet "$unit"; then
+      stopped_units+=("$unit")
+      systemctl stop "$unit"
+    fi
+  done
+  nascp_ui_step 'backing up existing configuration…'
+  install -d -m 700 /var/backups/nascp-installer
+  backup_dir=$(mktemp -d /var/backups/nascp-installer/repair.XXXXXXXX)
+  backup_paths=()
+  for path in opt/nascp etc/nascp etc/nginx etc/php etc/mysql etc/ssh/sshd_config.d etc/ssh/nascp-authorized-keys etc/apt/sources.list.d etc/systemd/system etc/logrotate.d/nginx var/lib/nascp var/lib/nascp-agent; do
+    if [[ -e "/$path" ]]; then backup_paths+=("$path"); fi
+  done
+  if [[ ${#backup_paths[@]} -gt 0 ]]; then
+    tar --exclude=opt/nascp/runtimes --exclude='__pycache__' -czf "$backup_dir/configuration.tar.gz" -C / "${backup_paths[@]}"
+  fi
+  printf 'Private configuration backup: %s\n' "$backup_dir"
+fi
 nascp_ui_step 'preparing required components…'
 apt-get update
 apt-get install -y --no-install-recommends python3 python3-fido2 python3-qrcode nginx sudo acl ca-certificates curl gnupg xz-utils openssl iproute2 tzdata libcrypt1 procps logrotate
@@ -105,7 +181,6 @@ apt-get install -y --no-install-recommends python3 python3-fido2 python3-qrcode 
 nascp_ui_step 'configuring the PHP package repository…'
 # Signed PHP repository, without the software-properties package.
 key_file="$(mktemp)"
-trap 'status=$?; rm -f "$key_file"; nascp_ui_finish "$status"' EXIT
 if [[ "$ID" == debian ]]; then
   curl --fail --silent --show-error --location --proto '=https' https://packages.sury.org/debsuryorg-archive-keyring.deb -o "$key_file"
   dpkg -i "$key_file"
@@ -122,13 +197,20 @@ if [[ "$fingerprint" != "$expected_fingerprint" ]]; then
   echo 'The PHP repository signing fingerprint does not match.' >&2
   exit 1
 fi
-gpg --dearmor --output /usr/share/keyrings/nascp-php.gpg "$key_file"
+gpg --batch --yes --dearmor --output /usr/share/keyrings/nascp-php.gpg "$key_file"
 chmod 644 /usr/share/keyrings/nascp-php.gpg
 echo 'deb [signed-by=/usr/share/keyrings/nascp-php.gpg] https://ppa.launchpadcontent.net/ondrej/php/ubuntu noble main' > /etc/apt/sources.list.d/nascp-php.list
 fi
 chmod 644 /etc/apt/sources.list.d/nascp-php.list
 nascp_ui_step 'installing NasCP files and services…'
-useradd --system --user-group --home-dir /var/lib/nascp --shell /usr/sbin/nologin nascp
+if ! getent passwd nascp >/dev/null; then
+  useradd --system --user-group --home-dir /var/lib/nascp --shell /usr/sbin/nologin nascp
+else
+  if [[ "$(id -u nascp)" == 0 || "$(id -gn nascp)" != nascp ]]; then
+    echo 'Existing nascp account must be non-root with primary group nascp.' >&2
+    exit 1
+  fi
+fi
 install -d -m 755 /opt/nascp /opt/nascp/nascp /opt/nascp/static /opt/nascp/deploy /opt/nascp/runtimes /srv/nascp
 install -d -m 700 /var/lib/nascp-agent
 install -d -m 700 /nascp-backup
@@ -154,6 +236,7 @@ nascp_ui_step 'installing persistent WP-CLI…'
 nascp_ui_step 'configuring website SSH (public key only)…'
 echo '{"op":"ssh_setup"}' | /usr/bin/python3 -I /opt/nascp/nascp/agent.py
 nascp_ui_step 'configuring Nginx and panel HTTPS…'
+if [[ ! -s /etc/nginx/nginx.conf || "$repair" == 0 ]]; then
 cat > /etc/nginx/nginx.conf <<'NGINX'
 user www-data;
 worker_processes 1;
@@ -170,6 +253,7 @@ http {
     server { listen 80 default_server; server_name _; return 444; }
 }
 NGINX
+fi
 install -m 644 "$project_dir/deploy/nginx-logrotate.conf" /etc/logrotate.d/nginx
 systemctl enable --now logrotate.timer
 chmod 644 /etc/nginx/nginx.conf
@@ -178,7 +262,10 @@ systemctl enable --now nginx
 systemctl reload nginx
 echo '{"op":"panel_setup"}' | /usr/bin/python3 -I /opt/nascp/nascp/agent.py
 /usr/local/bin/nascp_admin_setup
-if NASCP_DATA=/var/lib/nascp /usr/bin/python3 -I /opt/nascp/nascp/server.py --bootstrap-vps-login; then
+if [[ -f /var/lib/nascp/auth.sqlite3 || -f /var/lib/nascp/auth.json ]]; then
+  NASCP_DATA=/var/lib/nascp /usr/bin/python3 -I /opt/nascp/nascp/server.py --migrate-auth
+  echo 'Existing panel password, 2FA and passkeys were preserved.'
+elif NASCP_DATA=/var/lib/nascp /usr/bin/python3 -I /opt/nascp/nascp/server.py --bootstrap-vps-login; then
   echo 'First NasCP login: admin / the Linux admin password.'
 else
   echo 'The admin password cannot be verified. Set a separate panel password for initial login.'
@@ -189,6 +276,7 @@ nascp_ui_step 'enabling NasCP services and automatic startup…'
 systemctl daemon-reload
 systemctl enable --now nascp-agent.socket
 systemctl enable --now nascp
+systemctl restart nascp
 systemctl enable --now nascp-trash-cleanup.timer
 failed=0
 if [[ "$letsencrypt" == 1 ]]; then
@@ -208,6 +296,21 @@ for runtime in php node mariadb; do
     fi
   fi
 done
+nascp_ui_step 'checking panel HTTPS access…'
+/usr/bin/python3 - <<'PYTHON'
+import ssl, time, urllib.request
+context = ssl.create_default_context(cafile='/etc/nascp/panel.crt')
+for attempt in range(30):
+    try:
+        with urllib.request.urlopen('https://127.0.0.1:3907/api/session', context=context, timeout=2) as response:
+            if response.status != 200:
+                raise OSError('Unexpected panel health status.')
+        break
+    except (OSError, ValueError):
+        if attempt == 29:
+            raise SystemExit('Panel HTTPS check failed. Inspect journalctl -u nascp before signing in.')
+        time.sleep(1)
+PYTHON
 if [[ "$failed" == 1 ]]; then
   nascp_ui_step 'installation finished with runtime errors'
   nascp_ui_login_info
